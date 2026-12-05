@@ -51,6 +51,7 @@ class Api::V1::UsersController < ApplicationController
       school_data = schools.map do |school|
         {
           id: school.id,
+          slug: (school.schoolName || school[:schoolName]).to_s.parameterize,
           schoolName: school.schoolName || school[:schoolName],
           schoolEmail: school.schoolEmail || school[:schoolEmail],
           city: school.city,
