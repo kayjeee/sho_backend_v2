@@ -71,9 +71,20 @@ class OnboardingStatus
     end
   end
 
+  # Skipped steps are stored as either step names or { step:, reason:, skipped_at: } hashes
+  def skipped_step_names
+    Array(skipped_steps).map do |entry|
+      if entry.is_a?(String) || entry.is_a?(Symbol)
+        entry
+      elsif entry.respond_to?(:[])
+        entry[:step] || entry['step']
+      end
+    end.compact.map(&:to_s)
+  end
+
   def steps_completed_count
-    # Return count of completed steps within the user's role step list
-    (completed_steps & role_step_list).size
+    # A skipped step satisfies a required step, so it counts towards progress too
+    ((completed_steps + skipped_step_names) & role_step_list).uniq.size
   end
 
   def total_steps_count
@@ -120,15 +131,17 @@ class OnboardingStatus
 
   def all_steps_completed?
     user_roles = user&.roles || []
+    # Every required step must be completed or skipped before onboarding counts as finished
+    remaining_steps = role_step_list - completed_steps - skipped_step_names
 
     if user_roles.include?('admin')
-      admin_onboarding_completed || (ADMIN_STEPS - completed_steps).empty?
+      admin_onboarding_completed || remaining_steps.empty?
     elsif user_roles.include?('parent')
-      parent_onboarding_completed || (PARENT_STEPS - completed_steps).empty?
+      parent_onboarding_completed || remaining_steps.empty?
     elsif user_roles.include?('guest')
-      guest_onboarding_completed || (GUEST_STEPS - completed_steps).empty?
+      guest_onboarding_completed || remaining_steps.empty?
     else
-      (create_grades && upload_learners) || (DEFAULT_STEPS - completed_steps).empty?
+      remaining_steps.empty?
     end
   end
 

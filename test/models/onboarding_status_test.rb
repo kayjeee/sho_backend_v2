@@ -82,6 +82,51 @@ class OnboardingStatusTest < ActiveSupport::TestCase
     assert_not admin_user.onboarding_status.parent_onboarding_completed
   end
 
+  test "default role user is only completed after every step is completed or skipped" do
+    default_user = User.create!(
+      name: "Default Role Admin",
+      email: "default-admin@sho.com",
+      auth0_id: "auth0|defaultrole1",
+      roles: ["default_role"]
+    )
+    default_user.schools << @school
+    default_user.save!
+
+    OnboardingStatusService.complete_step(default_user, "create_grades", { grades: ["Grade 1"], schoolId: @school.id.to_s })
+    OnboardingStatusService.complete_step(default_user, "upload_learners")
+    default_user.reload
+
+    assert_equal 66.67, default_user.onboarding_status.completion_percentage
+    assert_not default_user.onboarding_completed, "onboarding must not complete before send_invites is done or skipped"
+
+    OnboardingStatusService.complete_step(default_user, "send_invites")
+    default_user.reload
+
+    assert_equal 100.0, default_user.onboarding_status.completion_percentage
+    assert default_user.onboarding_completed
+  end
+
+  test "skipped steps satisfy required steps so onboarding can complete" do
+    default_user = User.create!(
+      name: "Skipping Admin",
+      email: "skipping-admin@sho.com",
+      auth0_id: "auth0|defaultrole2",
+      roles: ["default_role"]
+    )
+    default_user.schools << @school
+    default_user.save!
+
+    OnboardingStatusService.complete_step(default_user, "create_grades", { grades: ["Grade 1"], schoolId: @school.id.to_s })
+    OnboardingStatusService.complete_step(default_user, "upload_learners")
+    default_user.reload
+
+    default_user.onboarding_status.skip_step!("send_invites", reason: "No parents yet")
+    default_user.reload
+
+    assert_equal 100.0, default_user.onboarding_status.completion_percentage
+    assert default_user.onboarding_completed
+  end
+
   test "idempotency of complete_step calls" do
     # Complete same step twice should not double count or fail
     OnboardingStatusService.complete_step(@user, "profile_setup")
